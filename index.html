@@ -39,7 +39,7 @@ ol{padding-left:20px;margin:6px 0}
 h3{font-size:.9rem;margin:12px 0 6px;color:var(--ink)}
 .group ul{border-radius:8px}
 @media (max-width:480px){main{padding:12px 10px 40px}nav{grid-template-columns:repeat(4,1fr)}nav button{min-height:40px}li{padding:12px 10px}summary{padding:6px 0}input{width:22px;height:22px}.group,details,.note{margin-left:0}.guide details{margin:0}}
-.load{display:block}.load input{width:100%;height:auto;margin-top:6px}
+#gate input{width:100%;height:auto;padding:10px;margin-top:6px;font:inherit}
 .reset{margin-top:20px;padding:8px 14px}
 </style>
 </head>
@@ -50,7 +50,7 @@ h3{font-size:.9rem;margin:12px 0 6px;color:var(--ink)}
 <nav id="nav"></nav>
 <div class="bar"><i id="fill"></i></div>
 <div id="list"></div>
-<p><label class="load">Load or update task file <input type="file" id="file" accept=".json,application/json"></label></p>
+<form id="gate" hidden><p><label>Passcode<br><input type="password" id="pass" autocomplete="current-password" required></label></p><button class="reset">Unlock</button></form>
 <p id="msg" class="sub"></p>
 </main>
 <script>
@@ -68,7 +68,7 @@ const save=v=>{mem[key()]=v;try{localStorage.setItem(key(),JSON.stringify(v))}ca
 const el=(t,p,text)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;p.append(e);return e};
 const steps=(p,title,a)=>{const d=el("details",p);el("summary",d,title);const o=el("ol",d);a.forEach(s=>el("li",o,s).style.cssText="border:0;padding:2px 0")};
 function render(){
-  if(!S.length){document.getElementById("msg").textContent="No tasks yet. Load your task file below.";return}
+  if(!S.length)return;
   document.getElementById("msg").textContent="";
   const nav=document.getElementById("nav"),list=document.getElementById("list");
   nav.textContent="";list.textContent="";
@@ -110,11 +110,23 @@ function render(){
     sub.textContent=FULL[sel]+" "+date.toLocaleDateString("en-AU",{day:"numeric",month:"short"})+" · "+t+" of "+boxes.length+" done"}
   count();
 }
-document.getElementById("file").onchange=async e=>{
-  const msg=document.getElementById("msg");
-  try{const t=await e.target.files[0].text(),d=JSON.parse(t);if(!d.S||!d.G||!d.B)throw 0;localStorage.setItem("tasks",t);use(d);render()}
-  catch{msg.textContent="That file could not be loaded. Choose my-tasks.json."}
-};
+const $=i=>document.getElementById(i),raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const store=(k,v)=>{try{v===undefined?0:localStorage.setItem(k,v);return localStorage.getItem(k)}catch{return null}};
+async function open_(pass,f){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:raw(f.salt),iterations:600000},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:raw(f.iv)},key,raw(f.data)));
+}
+async function start(){
+  let f;try{const r=await fetch("tasks.enc.json",{cache:"no-cache"});if(!r.ok)throw 0;f=await r.json()}
+  catch{if(!S.length)$("msg").textContent="Tasks are not available yet. Connect to the internet and reopen.";return}
+  const apply=async pass=>{const t=await open_(pass,f),d=JSON.parse(t);store("tasks",t);store("pass",pass);use(d);$("gate").hidden=true;$("msg").textContent="";render()};
+  const saved=store("pass");
+  if(saved){try{await apply(saved);return}catch{}}
+  $("gate").hidden=false;
+  $("gate").onsubmit=async e=>{e.preventDefault();$("msg").textContent="Unlocking...";try{await apply($("pass").value)}catch{$("msg").textContent="Wrong passcode. Try again."}};
+}
+start();
 render();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");

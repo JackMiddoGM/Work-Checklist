@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Checklist</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#f4f5f2;--card:#fff;--ink:#1c2320;--mute:#64706a;--line:#dde1da;--acc:#1f6b4a;--soft:#e4efe8;--warn:#8a5a00}
+@media (prefers-color-scheme:dark){:root{--bg:#121613;--card:#1b211d;--ink:#e8ede9;--mute:#9aa69f;--line:#2e3732;--acc:#6fc79b;--soft:#22332a;--warn:#e0b25a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:1.4rem;margin:0}
+h2{font-size:1rem;margin:22px 0 8px}
+.sub{color:var(--mute);margin:2px 0 12px}
+nav{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 2px}
+nav button{font-size:.85rem}
+nav button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+nav button.today{text-decoration:underline;text-underline-offset:3px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc)}
+ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px}
+li{padding:10px 12px;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+label{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+input{width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:var(--acc)}
+input:checked+span{color:var(--mute);text-decoration:line-through}
+details{margin:6px 0 0 30px;color:var(--mute);font-size:.92rem}
+summary{cursor:pointer;color:var(--acc)}
+ol{padding-left:20px;margin:6px 0}
+.note{color:var(--warn);font-size:.88rem;margin:4px 0 0 30px}
+.guide{padding:10px 12px}
+.guide details{margin:0;font-size:.95rem}
+.group{margin:6px 0 0 30px;color:var(--ink)}
+h3{font-size:.9rem;margin:12px 0 6px;color:var(--ink)}
+.group ul{border-radius:8px}
+@media (max-width:480px){main{padding:12px 10px 40px}nav{grid-template-columns:repeat(4,1fr)}nav button{min-height:40px}li{padding:12px 10px}summary{padding:6px 0}input{width:22px;height:22px}.group,details,.note{margin-left:0}.guide details{margin:0}}
+.load{display:block}.load input{width:100%;height:auto;margin-top:6px}
+.reset{margin-top:20px;padding:8px 14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Daily Checklist</h1>
+<p class="sub" id="sub"></p>
+<nav id="nav"></nav>
+<div class="bar"><i id="fill"></i></div>
+<div id="list"></div>
+<p><label class="load">Load or update task file <input type="file" id="file" accept=".json,application/json"></label></p>
+<p id="msg" class="sub"></p>
+</main>
+<script>
+const D=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"],FULL=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+// task: [id, text, days ("" = every day), how-to steps, note]
+let S=[],GUIDES=[],BAL=[];
+const use=d=>{S=d.S;GUIDES=d.G;BAL=d.B};
+try{const d=JSON.parse(localStorage.getItem("tasks"));if(d)use(d)}catch{}
+const now=new Date(),today=(now.getDay()+6)%7;
+let sel=today,mem={};
+const dateOf=i=>{const d=new Date(now);d.setDate(d.getDate()-today+i);return d};
+const key=()=>{const d=dateOf(sel);return "chk-"+d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
+const load=()=>{try{return JSON.parse(localStorage.getItem(key()))||mem[key()]||{}}catch{return mem[key()]||{}}};
+const save=v=>{mem[key()]=v;try{localStorage.setItem(key(),JSON.stringify(v))}catch{}};
+const el=(t,p,text)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;p.append(e);return e};
+const steps=(p,title,a)=>{const d=el("details",p);el("summary",d,title);const o=el("ol",d);a.forEach(s=>el("li",o,s).style.cssText="border:0;padding:2px 0")};
+function render(){
+  if(!S.length){document.getElementById("msg").textContent="No tasks yet. Load your task file below.";return}
+  document.getElementById("msg").textContent="";
+  const nav=document.getElementById("nav"),list=document.getElementById("list");
+  nav.textContent="";list.textContent="";
+  [...D,"Guides"].forEach((n,i)=>{const b=el("button",nav,n);b.setAttribute("aria-pressed",i===sel);if(i===today)b.className="today";b.onclick=()=>{sel=i;render()}});
+  const sub=document.getElementById("sub"),bar=document.querySelector(".bar");
+  bar.hidden=sel===7;
+  if(sel===7){sub.textContent="How-to steps for jobs without a set day";const u=el("ul",list);u.style.marginTop="16px";GUIDES.forEach(([t,a])=>{const l=el("li",u);l.className="guide";steps(l,t,a)});return}
+  const date=dateOf(sel),done=load();let n=0,c=0;
+  let group=null;
+  const row=(u,[id,text,,how,note])=>{
+    const l=el("li",u),lab=el("label",l),box=el("input",lab);box.type="checkbox";box.id=id;box.checked=!!done[id];el("span",lab,typeof text==="string"?text:text[sel]);
+    box.onchange=()=>{const v=load();v[id]=box.checked;save(v);count()};
+    const hw=Array.isArray(how)?how:how&&how[sel];
+    if(hw)steps(l,"Steps",hw);
+    if(note)el("p",l,note).className="note";
+  };
+  const makeGroup=()=>{
+    el("h2",list,"Balancing");const u=el("ul",list),l=el("li",u),lab=el("label",l),all=el("input",lab);all.type="checkbox";all.id="balancing";
+    el("span",lab,"Balancing");
+    const d=el("details",l);d.className="group";const sum=el("summary",d);
+    all.onchange=()=>{const v=load();d.querySelectorAll("input").forEach(x=>{x.checked=all.checked;v[x.id]=x.checked});save(v);count()};
+    return {all,d,sum};
+  };
+  S.forEach(([name,tasks])=>{
+    const show=tasks.filter(t=>t[2]==="m"?date.getDate()===1:t[2]===""||t[2].includes(sel));
+    if(!show.length)return;
+    let u;
+    if(BAL.includes(name)){group=group||makeGroup();el("h3",group.d,name);u=el("ul",group.d)}
+    else{el("h2",list,name);u=el("ul",list)}
+    show.forEach(t=>row(u,t));
+  });
+  const b=el("button",list,"Clear ticks for this day");b.className="reset";b.onclick=()=>{save({});render()};
+  function count(){
+    const inner=[...group.d.querySelectorAll("input")],k=inner.filter(x=>x.checked).length;
+    group.all.checked=k===inner.length;group.all.indeterminate=k>0&&k<inner.length;
+    group.sum.textContent="Steps ("+k+" of "+inner.length+" done)";
+    const boxes=[...list.querySelectorAll("input")].filter(x=>!group.d.contains(x)),t=boxes.filter(x=>x.checked).length;
+    document.getElementById("fill").style.width=(t/boxes.length*100)+"%";
+    sub.textContent=FULL[sel]+" "+date.toLocaleDateString("en-AU",{day:"numeric",month:"short"})+" · "+t+" of "+boxes.length+" done"}
+  count();
+}
+document.getElementById("file").onchange=async e=>{
+  const msg=document.getElementById("msg");
+  try{const t=await e.target.files[0].text(),d=JSON.parse(t);if(!d.S||!d.G||!d.B)throw 0;localStorage.setItem("tasks",t);use(d);render()}
+  catch{msg.textContent="That file could not be loaded. Choose my-tasks.json."}
+};
+render();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
